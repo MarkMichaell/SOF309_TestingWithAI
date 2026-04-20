@@ -220,7 +220,8 @@ DELETE FROM `drinks`;
 INSERT INTO `drinks` (`id`, `category_id`, `name`, `description`, `image`, `price`, `active`) VALUES
 	(1, 1, 'Cà Phê Sữa Đá', 'Cà phê sữa đá truyền thống, đậm vị và thơm ngọt.', 'http://127.0.0.1:9000/polycoffee/1773653717507.jpg', 35000, 1),
 	(2, 1, 'Cà Phê Đen Đá', 'Cà phê đen đá nguyên chất truyền thống cho một khởi đầu mạnh mẽ.', '1773654465607_PHIN_DEN_DA.jpg', 30000, 1),
-	(3, 1, 'Bạc Xỉu', 'Thức uống nhiều sữa hòa quyện với chút cà phê, hoàn hảo cho những tín đồ ngọt ngào.', '1773654565186_BAC_SIU_1.jpg', 35000, 1),
+	(3, 1, 'Bạc Xỉu', 'Thức uống nhiều sữa hòa quyện với chút cà phê, hoàn hảo cho những tín đồ ngọt ngào.', '17
+73654565186_BAC_SIU_1.jpg', 35000, 1),
 	(4, 2, 'Trà Thanh Đào', 'Trà đào đặc trưng hòa quyện cùng cam và sả.', '1773654560247_TRA_THANH_DAO.jpg', 45000, 1),
 	(5, 2, 'Trà Lài Macchiato', 'Trà lài thơm ngát kết hợp cùng lớp kem macchiato mặn béo.', '1773654694116_images.jpg', 49000, 1),
 	(6, 2, 'Trà Vải', 'Trà vải thanh mát với quả vải tươi.', '1773654619841_TRA_THACH_VAI_1.jpg', 45000, 1),
