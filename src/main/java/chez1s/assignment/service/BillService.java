@@ -11,7 +11,15 @@ import java.util.Date;
 import java.util.List;
 
 public class BillService {
-    private final BillRepository billRepo = new BillRepository();
+    private final BillRepository billRepo;
+
+    public BillService() {
+        this.billRepo = new BillRepository();
+    }
+
+    public BillService(BillRepository billRepo) {
+        this.billRepo = billRepo;
+    }
 
     public List<Bill> getUserBills(Integer userId) {
         return billRepo.findByUserId(userId);
@@ -35,6 +43,10 @@ public class BillService {
 
     public Bill getBillById(Integer id) {
         return billRepo.findById(id);
+    }
+
+    public Bill getBillWithDetails(Integer id) {
+        return billRepo.findByIdWithDetails(id);
     }
 
     /**
@@ -245,6 +257,25 @@ public class BillService {
             
             trans.commit();
             return bill;
+        } catch (Exception e) {
+            if (trans.isActive()) trans.rollback();
+            throw e;
+        } finally {
+            em.close();
+        }
+    }
+
+    public void updateStatus(Integer billId, String status) {
+        EntityManager em = JpaUtil.getEntityManager();
+        EntityTransaction trans = em.getTransaction();
+        try {
+            trans.begin();
+            Bill bill = em.find(Bill.class, billId);
+            if (bill != null) {
+                bill.setStatus(BillStatus.valueOf(status));
+                em.merge(bill);
+            }
+            trans.commit();
         } catch (Exception e) {
             if (trans.isActive()) trans.rollback();
             throw e;
