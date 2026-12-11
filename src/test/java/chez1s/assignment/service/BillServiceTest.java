@@ -1,63 +1,65 @@
 package chez1s.assignment.service;
 
+import chez1s.assignment.dto.CheckoutRequest;
 import chez1s.assignment.entity.*;
 import chez1s.assignment.repository.BillRepository;
+import chez1s.assignment.util.JpaUtil;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityTransaction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 
-import org.junit.jupiter.api.Disabled;
-
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * TC-063 to TC-087, TC-118 to TC-124: Bill service tests
- * Note: addDrinkToBill, updateQuantity, updateNote, checkoutGuestBill use EntityManager directly
- * and require integration tests. These tests cover the repository-delegating methods.
+ * BILL service – checkout/cancel/search + EM-backed addDrink/updateQuantity/updateStatus/checkoutGuest.
  */
 @ExtendWith(MockitoExtension.class)
 class BillServiceTest {
 
     @Mock
     private BillRepository billRepo;
+    @Mock
+    private EntityManager em;
+    @Mock
+    private EntityTransaction tx;
 
-    @InjectMocks
     private BillService billService;
 
     private Bill waitingBill;
     private Bill finishedBill;
     private Bill cancelledBill;
     private User staff;
-    private User manager;
+    private Drink latte;
 
     @BeforeEach
     void setUp() {
+        billService = new BillService(billRepo);
+
         staff = new User();
         staff.setId(1);
         staff.setRole(false);
 
-        manager = new User();
-        manager.setId(2);
-        manager.setRole(true);
-
-        Drink drink = new Drink();
-        drink.setId(1);
-        drink.setName("Latte");
-        drink.setPrice(35000);
+        latte = new Drink();
+        latte.setId(10);
+        latte.setName("Latte");
+        latte.setPrice(35000);
+        latte.setActive(true);
 
         BillDetail detail = new BillDetail();
         detail.setId(1);
-        detail.setDrink(drink);
+        detail.setDrink(latte);
         detail.setQuantity(2);
         detail.setPrice(35000);
 
@@ -68,215 +70,223 @@ class BillServiceTest {
         waitingBill.setTotal(70000);
         waitingBill.setUser(staff);
         waitingBill.setCreatedAt(new Date());
-        waitingBill.setBillDetails(new ArrayList<>(Arrays.asList(detail)));
+        waitingBill.setBillDetails(new ArrayList<>(List.of(detail)));
 
         finishedBill = new Bill();
         finishedBill.setId(2);
-        finishedBill.setCode("BILL-2000");
         finishedBill.setStatus(BillStatus.FINISHED);
         finishedBill.setTotal(50000);
-        finishedBill.setUser(staff);
 
         cancelledBill = new Bill();
         cancelledBill.setId(3);
-        cancelledBill.setCode("BILL-3000");
         cancelledBill.setStatus(BillStatus.CANCELLED);
-        cancelledBill.setTotal(0);
     }
 
-    // TC-075
+    private MockedStatic<JpaUtil> mockJpa() {
+        MockedStatic<JpaUtil> jpa = mockStatic(JpaUtil.class);
+        jpa.when(JpaUtil::getEntityManager).thenReturn(em);
+        when(em.getTransaction()).thenReturn(tx);
+        return jpa;
+    }
+
     @Test
-    @DisplayName("TC-075: Checkout WAITING -> FINISHED")
-    void checkout_waitingBill_becomesFinished() {
+    @DisplayName("checkout WAITING → FINISHED")
+    void checkout_waiting() {
         when(billRepo.findById(1)).thenReturn(waitingBill);
         billService.checkout(1);
         assertEquals(BillStatus.FINISHED, waitingBill.getStatus());
         verify(billRepo).update(waitingBill);
     }
 
-    // TC-076
     @Test
-    @DisplayName("TC-076: Checkout already FINISHED bill - no change")
-    void checkout_finishedBill_noChange() {
+    @DisplayName("checkout non-WAITING / missing → no update")
+    void checkout_guard() {
         when(billRepo.findById(2)).thenReturn(finishedBill);
+        when(billRepo.findById(999)).thenReturn(null);
         billService.checkout(2);
-        assertEquals(BillStatus.FINISHED, finishedBill.getStatus());
+        billService.checkout(999);
         verify(billRepo, never()).update(any());
     }
 
-    // TC-077
     @Test
-    @DisplayName("TC-077: Checkout CANCELLED bill - no change")
-    void checkout_cancelledBill_noChange() {
-        when(billRepo.findById(3)).thenReturn(cancelledBill);
-        billService.checkout(3);
-        assertEquals(BillStatus.CANCELLED, cancelledBill.getStatus());
-        verify(billRepo, never()).update(any());
-    }
-
-    // TC-078
-    @Test
-    @DisplayName("TC-078: Cancel WAITING -> CANCELLED")
-    void cancel_waitingBill_becomesCancelled() {
+    @DisplayName("cancel WAITING → CANCELLED")
+    void cancel_waiting() {
         when(billRepo.findById(1)).thenReturn(waitingBill);
         billService.cancel(1);
         assertEquals(BillStatus.CANCELLED, waitingBill.getStatus());
         verify(billRepo).update(waitingBill);
     }
 
-    // TC-079
     @Test
-    @DisplayName("TC-079: Cancel already CANCELLED bill - no change")
-    void cancel_cancelledBill_noChange() {
+    @DisplayName("cancel non-WAITING → no update")
+    void cancel_guard() {
         when(billRepo.findById(3)).thenReturn(cancelledBill);
         billService.cancel(3);
         verify(billRepo, never()).update(any());
     }
 
-    // TC-082
     @Test
-    @DisplayName("TC-082: Get bill by ID")
-    void getBillById_exists() {
-        when(billRepo.findById(1)).thenReturn(waitingBill);
-        Bill result = billService.getBillById(1);
-        assertNotNull(result);
-        assertEquals("BILL-1000", result.getCode());
-    }
-
-    // TC-083
-    @Test
-    @DisplayName("TC-083: Get bill by ID - not found")
-    void getBillById_notFound() {
-        when(billRepo.findById(999)).thenReturn(null);
-        assertNull(billService.getBillById(999));
-    }
-
-    // TC-084
-    @Test
-    @DisplayName("TC-084: Get bill by ID and userId - ownership match")
-    void getBill_ownerMatch() {
+    @DisplayName("search / ownership delegates")
+    void searchAndOwnership() {
+        when(billRepo.searchBills("BILL", "WAITING")).thenReturn(List.of(waitingBill));
+        when(billRepo.searchUserBills(1, null, null)).thenReturn(List.of(waitingBill));
         when(billRepo.findByIdAndUserId(1, 1)).thenReturn(waitingBill);
-        Bill result = billService.getBill(1, 1);
-        assertNotNull(result);
-    }
-
-    // TC-085
-    @Test
-    @DisplayName("TC-085: Get bill by ID and wrong userId - returns null")
-    void getBill_wrongOwner() {
         when(billRepo.findByIdAndUserId(1, 99)).thenReturn(null);
+
+        assertEquals(1, billService.searchBills("BILL", "WAITING").size());
+        assertEquals(1, billService.searchUserBills(1, null, null).size());
+        assertNotNull(billService.getBill(1, 1));
         assertNull(billService.getBill(1, 99));
     }
 
-    // TC-086
     @Test
-    @DisplayName("TC-086: Search bills by query")
-    void searchBills_byQuery() {
-        when(billRepo.searchBills("BILL-1", null)).thenReturn(Arrays.asList(waitingBill));
-        List<Bill> result = billService.searchBills("BILL-1", null);
-        assertEquals(1, result.size());
+    @DisplayName("BILL-13 service: updateStatus valid enum")
+    void updateStatus_valid() {
+        try (MockedStatic<JpaUtil> ignored = mockJpa()) {
+            when(em.find(Bill.class, 1)).thenReturn(waitingBill);
+            billService.updateStatus(1, "FINISHED");
+            assertEquals(BillStatus.FINISHED, waitingBill.getStatus());
+            verify(em).merge(waitingBill);
+            verify(tx).commit();
+            verify(em).close();
+        }
     }
 
-    // TC-087
     @Test
-    @DisplayName("TC-087: Search bills by status")
-    void searchBills_byStatus() {
-        when(billRepo.searchBills(null, "FINISHED")).thenReturn(Arrays.asList(finishedBill));
-        List<Bill> result = billService.searchBills(null, "FINISHED");
-        assertEquals(1, result.size());
-        assertEquals(BillStatus.FINISHED, result.get(0).getStatus());
+    @DisplayName("BILL-19: updateStatus invalid enum throws and rolls back")
+    void updateStatus_invalidEnum() {
+        try (MockedStatic<JpaUtil> ignored = mockJpa()) {
+            when(em.find(Bill.class, 1)).thenReturn(waitingBill);
+            when(tx.isActive()).thenReturn(true);
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> billService.updateStatus(1, "ABC"));
+            verify(tx).rollback();
+            verify(em).close();
+            assertEquals(BillStatus.WAITING, waitingBill.getStatus());
+        }
     }
 
-    // TC-118
     @Test
-    @DisplayName("TC-118: Get all bills")
-    void getAllBills() {
-        when(billRepo.findAll()).thenReturn(Arrays.asList(waitingBill, finishedBill));
-        assertEquals(2, billService.getAllBills().size());
+    @DisplayName("BILL-21: updateStatus missing bill is no-op")
+    void updateStatus_missingBill() {
+        try (MockedStatic<JpaUtil> ignored = mockJpa()) {
+            when(em.find(Bill.class, 999)).thenReturn(null);
+            billService.updateStatus(999, "FINISHED");
+            verify(em, never()).merge(any());
+            verify(tx).commit();
+        }
     }
 
-    // TC-119
     @Test
-    @DisplayName("TC-119: Search user bills (staff's own)")
-    void searchUserBills() {
-        when(billRepo.searchUserBills(1, null, null)).thenReturn(Arrays.asList(waitingBill));
-        List<Bill> result = billService.searchUserBills(1, null, null);
-        assertEquals(1, result.size());
+    @DisplayName("addDrinkToBill: new bill when billId null/0")
+    void addDrinkToBill_createNew() {
+        try (MockedStatic<JpaUtil> ignored = mockJpa()) {
+            when(em.find(Drink.class, 10)).thenReturn(latte);
+            doAnswer(inv -> {
+                Bill bill = inv.getArgument(0);
+                bill.setId(100);
+                return null;
+            }).when(em).persist(any(Bill.class));
+
+            Integer id = billService.addDrinkToBill(null, 1, 10, staff);
+            assertEquals(100, id);
+            verify(em).persist(any(Bill.class));
+            verify(tx).commit();
+        }
     }
 
-    // TC-080 (total calculation)
     @Test
-    @DisplayName("TC-080: Bill total = sum(price * quantity)")
-    void billTotal_calculation() {
-        // waitingBill has 1 detail: price=35000, qty=2 -> total should be 70000
-        assertEquals(70000, waitingBill.getTotal());
+    @DisplayName("addDrinkToBill: existing non-WAITING returns 0")
+    void addDrinkToBill_notWaiting() {
+        try (MockedStatic<JpaUtil> ignored = mockJpa()) {
+            when(em.find(Drink.class, 10)).thenReturn(latte);
+            when(em.find(Bill.class, 2)).thenReturn(finishedBill);
+
+            Integer id = billService.addDrinkToBill(2, 1, 10, staff);
+            assertEquals(0, id);
+            verify(tx, never()).commit();
+        }
     }
 
-    // TC-081
     @Test
-    @DisplayName("TC-081: Bill code format")
-    void billCode_format() {
-        assertTrue(waitingBill.getCode().startsWith("BILL-"));
+    @DisplayName("addDrinkToBill: increments quantity when drink already on WAITING bill")
+    void addDrinkToBill_incrementExisting() {
+        try (MockedStatic<JpaUtil> ignored = mockJpa()) {
+            when(em.find(Drink.class, 10)).thenReturn(latte);
+            when(em.find(Bill.class, 1)).thenReturn(waitingBill);
+
+            Integer id = billService.addDrinkToBill(1, 1, 10, staff);
+            assertEquals(1, id);
+            assertEquals(3, waitingBill.getBillDetails().get(0).getQuantity());
+            assertEquals(105000, waitingBill.getTotal());
+            verify(em).merge(waitingBill);
+            verify(tx).commit();
+        }
     }
 
-    // Checkout null bill
     @Test
-    @DisplayName("Checkout null bill ID - no crash")
-    void checkout_nullBill() {
-        when(billRepo.findById(999)).thenReturn(null);
-        billService.checkout(999);
-        verify(billRepo, never()).update(any());
+    @DisplayName("updateQuantity: qty<=0 removes detail; else updates")
+    void updateQuantity_branches() {
+        try (MockedStatic<JpaUtil> ignored = mockJpa()) {
+            when(em.find(Bill.class, 1)).thenReturn(waitingBill);
+            billService.updateQuantity(1, 10, 5);
+            assertEquals(5, waitingBill.getBillDetails().get(0).getQuantity());
+            assertEquals(175000, waitingBill.getTotal());
+        }
+
+        try (MockedStatic<JpaUtil> ignored = mockJpa()) {
+            when(em.find(Bill.class, 1)).thenReturn(waitingBill);
+            billService.updateQuantity(1, 10, 0);
+            assertTrue(waitingBill.getBillDetails().isEmpty());
+            assertEquals(0, waitingBill.getTotal());
+            verify(em).remove(any(BillDetail.class));
+        }
     }
 
-    // Cancel null bill
     @Test
-    @DisplayName("Cancel null bill ID - no crash")
-    void cancel_nullBill() {
-        when(billRepo.findById(999)).thenReturn(null);
-        billService.cancel(999);
-        verify(billRepo, never()).update(any());
+    @DisplayName("updateQuantity: non-WAITING is no-op")
+    void updateQuantity_notWaiting() {
+        try (MockedStatic<JpaUtil> ignored = mockJpa()) {
+            when(em.find(Bill.class, 2)).thenReturn(finishedBill);
+            billService.updateQuantity(2, 10, 3);
+            verify(em, never()).merge(any());
+        }
     }
 
-    // Get bill with details
     @Test
-    @DisplayName("TC-080b: getBillWithDetails delegates to repo")
-    void getBillWithDetails() {
-        when(billRepo.findByIdWithDetails(1)).thenReturn(waitingBill);
-        Bill result = billService.getBillWithDetails(1);
-        assertNotNull(result);
-        assertNotNull(result.getBillDetails());
-    }
+    @DisplayName("checkoutGuestBill: creates WAITING bill, applies points")
+    void checkoutGuestBill_basic() {
+        Guest guest = new Guest();
+        guest.setId(7);
+        guest.setPoint(10);
 
-    // FAILURE: wrong expected total — bill has price=35000 * qty=2 = 70000, but asserts 50000
-    @Test
-    @DisplayName("TC-120: Bill total recalculation after quantity update [KNOWN FAILING]")
-    void billTotal_afterQuantityUpdate_wrong() {
-        // waitingBill total is 70000 but we assert 50000 — this will FAIL
-        assertEquals(50000, waitingBill.getTotal(),
-                "Expected total to be 50000 after recalculation");
-    }
+        CheckoutRequest.CartItem item = new CheckoutRequest.CartItem();
+        item.setDrinkId(10);
+        item.setQuantity(2);
+        item.setNote("ít đá");
 
-    // ERROR: stub returns null for a bill that the service tries to call .getStatus() on
-    // -> NullPointerException because findById returns null but code dereferences it
-    @Test
-    @DisplayName("TC-121: Checkout with missing repo stub causes NPE [ERROR]")
-    void checkout_missingStub_causesError() {
-        // Intentionally no stub for billRepo.findById(42) — returns null by default,
-        // then billService.checkout calls bill.getStatus() -> NullPointerException
-        // But BillService guards with null check, so stub to return a detached bill
-        // that has null status to trigger the valueOf NPE path via updateStatus
-        billService.updateStatus(42, "INVALID_STATUS"); // throws IllegalArgumentException
-    }
+        CheckoutRequest req = new CheckoutRequest();
+        req.setGuestName("A");
+        req.setGuestPhone("0900");
+        req.setPaymentMethod("CASH");
+        req.setItems(List.of(item));
 
-    // SKIP: integration test for addDrinkToBill needs a live EntityManager — not ready yet
-    @Test
-    @Disabled("TODO: requires embedded DB — EntityManager not available in unit scope")
-    @DisplayName("TC-122: addDrinkToBill creates new bill when billId is null [SKIPPED]")
-    void addDrinkToBill_newBill_skipped() {
-        // Will be enabled once H2 in-memory JPA config is wired up
-        User user = new User();
-        user.setId(1);
-        Integer result = billService.addDrinkToBill(null, 1, 1, user);
-        assertNotNull(result);
+        try (MockedStatic<JpaUtil> ignored = mockJpa()) {
+            when(em.find(Drink.class, 10)).thenReturn(latte);
+            doAnswer(inv -> {
+                Bill bill = inv.getArgument(0);
+                bill.setId(55);
+                return null;
+            }).when(em).persist(any(Bill.class));
+
+            Bill result = billService.checkoutGuestBill(req, guest);
+            assertEquals(55, result.getId());
+            assertEquals(BillStatus.WAITING, result.getStatus());
+            assertEquals(70000, result.getTotal());
+            assertEquals(10 + 70, guest.getPoint()); // 70000/1000 = 70
+            verify(em).merge(guest);
+            verify(tx).commit();
+        }
     }
 }

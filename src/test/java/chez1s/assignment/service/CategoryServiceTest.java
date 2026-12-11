@@ -10,7 +10,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -18,7 +17,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 /**
- * TC-033 to TC-042: Category management tests
+ * UT-10 / UT-11 / CAT service branches – soft vs hard delete.
  */
 @ExtendWith(MockitoExtension.class)
 class CategoryServiceTest {
@@ -39,89 +38,67 @@ class CategoryServiceTest {
         existingCategory.setActive(true);
     }
 
-    // TC-033
     @Test
-    @DisplayName("TC-033: List all categories")
-    void getAllCategories_returnsList() {
-        when(categoryRepo.findAll()).thenReturn(Arrays.asList(existingCategory));
-        List<Category> result = categoryService.getAllCategories();
-        assertEquals(1, result.size());
-        assertEquals("Coffee", result.get(0).getName());
+    @DisplayName("CAT-01 service: list all")
+    void getAllCategories() {
+        when(categoryRepo.findAll()).thenReturn(List.of(existingCategory));
+        assertEquals(1, categoryService.getAllCategories().size());
     }
 
-    // TC-034
     @Test
-    @DisplayName("TC-034: Create category with valid name")
-    void createCategory_validName_creates() {
+    @DisplayName("CAT-05: create sets active=true")
+    void createCategory() {
         categoryService.createCategory("Tea");
-        verify(categoryRepo).create(argThat(c -> c.getName().equals("Tea") && c.isActive()));
+        verify(categoryRepo).create(argThat(c -> "Tea".equals(c.getName()) && c.isActive()));
     }
 
-    // TC-035
     @Test
-    @DisplayName("TC-035: Create category with empty name")
-    void createCategory_emptyName_createsOrFails() {
-        // Depending on DB constraints this may throw
-        categoryService.createCategory("");
-        verify(categoryRepo).create(argThat(c -> c.getName().equals("")));
-    }
-
-    // TC-036
-    @Test
-    @DisplayName("TC-036: Update category name")
-    void updateCategory_updatesName() {
+    @DisplayName("CAT-06: update changes name only")
+    void updateCategory() {
         when(categoryRepo.findById(1)).thenReturn(existingCategory);
         categoryService.updateCategory(1, "New Coffee");
         assertEquals("New Coffee", existingCategory.getName());
+        assertTrue(existingCategory.isActive());
         verify(categoryRepo).update(existingCategory);
     }
 
-    // TC-037
     @Test
-    @DisplayName("TC-037: Delete empty category (hard delete)")
-    void deleteCategory_noDrinks_hardDelete() {
-        when(categoryRepo.countDrinksInCategory(1)).thenReturn(0L);
-        categoryService.deleteCategory(1);
-        verify(categoryRepo).delete(1);
+    @DisplayName("CAT-13: update missing id is no-op")
+    void updateMissing_noOp() {
+        when(categoryRepo.findById(999)).thenReturn(null);
+        categoryService.updateCategory(999, "X");
         verify(categoryRepo, never()).update(any());
     }
 
-    // TC-038
     @Test
-    @DisplayName("TC-038: Delete category with drinks (soft delete)")
-    void deleteCategory_hasDrinks_softDelete() {
-        when(categoryRepo.countDrinksInCategory(1)).thenReturn(5L);
+    @DisplayName("UT-10 / CAT-16: drinkCount > 0 → soft delete active=false")
+    void delete_softWhenHasDrinks() {
+        when(categoryRepo.countDrinksInCategory(1)).thenReturn(1L);
         when(categoryRepo.findById(1)).thenReturn(existingCategory);
+
         categoryService.deleteCategory(1);
+
         assertFalse(existingCategory.isActive());
         verify(categoryRepo).update(existingCategory);
         verify(categoryRepo, never()).delete(anyInt());
     }
 
-    // TC-039
     @Test
-    @DisplayName("TC-039: Get category by valid ID")
-    void getCategoryById_exists() {
-        when(categoryRepo.findById(1)).thenReturn(existingCategory);
-        Category result = categoryService.getCategoryById(1);
-        assertNotNull(result);
-        assertEquals("Coffee", result.getName());
-    }
-
-    // TC-040
-    @Test
-    @DisplayName("TC-040: Get category by non-existent ID")
-    void getCategoryById_notExists_returnsNull() {
-        when(categoryRepo.findById(999)).thenReturn(null);
-        assertNull(categoryService.getCategoryById(999));
-    }
-
-    // TC-036 (update null category)
-    @Test
-    @DisplayName("TC-036b: Update non-existent category does nothing")
-    void updateCategory_notExists_noOp() {
-        when(categoryRepo.findById(999)).thenReturn(null);
-        categoryService.updateCategory(999, "Anything");
+    @DisplayName("UT-11 / CAT-15: drinkCount == 0 → hard delete")
+    void delete_hardWhenEmpty() {
+        when(categoryRepo.countDrinksInCategory(2)).thenReturn(0L);
+        categoryService.deleteCategory(2);
+        verify(categoryRepo).delete(2);
         verify(categoryRepo, never()).update(any());
+    }
+
+    @Test
+    @DisplayName("soft delete when category missing after count>0 is safe")
+    void delete_softMissingCategory() {
+        when(categoryRepo.countDrinksInCategory(9)).thenReturn(3L);
+        when(categoryRepo.findById(9)).thenReturn(null);
+        assertDoesNotThrow(() -> categoryService.deleteCategory(9));
+        verify(categoryRepo, never()).update(any());
+        verify(categoryRepo, never()).delete(anyInt());
     }
 }

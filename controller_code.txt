@@ -1,0 +1,193 @@
+// === AuthController.java ===
+@WebServlet({"/auth/login", "/auth/logout", "/auth/profile"})
+public class AuthController extends HttpServlet {
+    private final AuthService authService = new AuthService();
+    private final StatisticRepository statisticRepo = new StatisticRepository();
+
+    @Override
+    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        String uri = req.getRequestURI();
+        if (uri.contains("/logout")) {
+            AuthUtil.clear(req);
+            resp.sendRedirect(req.getContextPath() + "/auth/login");
+        } else if (uri.contains("/profile")) {
+            User user = AuthUtil.getUser(req);
+            if (user == null) {
+                resp.sendRedirect(req.getContextPath() + "/auth/login");
+                return;
+            }
+            req.getRequestDispatcher("/views/auth/profile.jsp").forward(req, resp);
+        } else {
+            long totalBills = statisticRepo.getTotalFinishedCount(null, null);
+            long totalRevenue = statisticRepo.getTotalRevenue(null, null);
+            req.setAttribute("totalBills", totalBills);
+            req.setAttribute("totalRevenue", totalRevenue);
+            req.getRequestDispatcher("/views/auth/login.jsp").forward(req, resp);
+        }
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        String email = ParamUtil.getString(req, "email");
+        String password = ParamUtil.getString(req, "password");
+
+        User user = authService.login(email, password);
+        if (user != null) {
+            AuthUtil.setUser(req, user);
+            String redirectUrl = (String) req.getSession().getAttribute("REDIRECT_URL");
+            if (redirectUrl == null) {
+                redirectUrl = req.getContextPath() + (user.isRole() ? "/employee/pos?tab=stats" : "/employee/pos");
+            }
+            req.getSession().removeAttribute("REDIRECT_URL");
+            resp.sendRedirect(redirectUrl);
+        } else {
+            req.setAttribute("errorKey", "login.error");
+            req.getRequestDispatcher("/views/auth/login.jsp").forward(req, resp);
+        }
+    }
+}
+// === BillController.java ===
+@WebServlet("/manager/bills")
+public class BillController extends HttpServlet {
+    private final BillService billService = new BillService();
+
+    @Override
+    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        User user = AuthUtil.getUser(req);
+        Integer userId = user.getId();
+
+        String query = req.getParameter("query");
+        String status = req.getParameter("status");
+
+        if (user.isRole()) {
+            req.setAttribute("bills", billService.searchBills(query, status));
+        } else {
+            req.setAttribute("bills", billService.searchUserBills(userId, query, status));
+        }
+
+        Integer detailId = ParamUtil.getInt(req, "id");
+        if (detailId > 0) {
+            if (user.isRole()) {
+                req.setAttribute("bill", billService.getBillById(detailId));
+            } else {
+                req.setAttribute("bill", billService.getBill(detailId, userId));
+            }
+        }
+
+        req.getRequestDispatcher("/views/bills/list.jsp").forward(req, resp);
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        User user = AuthUtil.getUser(req);
+        if (!user.isRole()) {
+            resp.sendError(HttpServletResponse.SC_FORBIDDEN);
+            return;
+        }
+        Integer billId = ParamUtil.getInt(req, "billId");
+        String status = req.getParameter("status");
+        if (billId > 0 && status != null && !status.isEmpty()) {
+            billService.updateStatus(billId, status);
+        }
+        resp.sendRedirect(req.getContextPath() + "/manager/bills?id=" + billId);
+    }
+}
+// === CategoryController.java ===
+@WebServlet({"/manager/categories", "/manager/categories/form", "/manager/categories/create", "/manager/categories/update", "/manager/categories/delete", "/manager/categories/save"})
+public class CategoryController extends HttpServlet {
+    private final CategoryService categoryService = new CategoryService();
+
+    @Override
+    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        String uri = req.getRequestURI();
+        if (uri.contains("/delete")) {
+            categoryService.deleteCategory(ParamUtil.getInt(req, "id"));
+            resp.sendRedirect(req.getContextPath() + "/employee/pos?tab=categories");
+            return;
+        }
+
+        req.setAttribute("categories", categoryService.getAllCategories());
+        Integer id = ParamUtil.getInt(req, "id");
+        if (id > 0) {
+            req.setAttribute("category", categoryService.getCategoryById(id));
+        }
+        req.getRequestDispatcher("/views/categories/list.jsp").forward(req, resp);
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        String name = ParamUtil.getString(req, "name");
+        Integer id = ParamUtil.getInt(req, "id");
+
+        if (id > 0) {
+            categoryService.updateCategory(id, name);
+        } else {
+            categoryService.createCategory(name);
+        }
+        resp.sendRedirect(req.getContextPath() + "/employee/pos?tab=categories");
+    }
+}
+// === DrinkController.java ===
+@WebServlet({"/manager/drinks", "/manager/drinks/form", "/manager/drinks/save", "/manager/drinks/delete"})
+@MultipartConfig(
+    fileSizeThreshold = 1024 * 1024 * 1, // 1 MB
+    maxFileSize = 1024 * 1024 * 10,      // 10 MB
+    maxRequestSize = 1024 * 1024 * 15    // 15 MB
+)
+public class DrinkController extends HttpServlet {
+    private final DrinkService drinkService = new DrinkService();
+    private final CategoryService categoryService = new CategoryService();
+
+    @Override
+    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        String uri = req.getRequestURI();
+        if (uri.contains("/delete")) {
+            drinkService.deleteDrink(ParamUtil.getInt(req, "id"));
+            resp.sendRedirect(req.getContextPath() + "/employee/pos?tab=drinks");
+            return;
+        }
+
+        if (uri.contains("/form")) {
+            int id = ParamUtil.getInt(req, "id");
+            if (id > 0) req.setAttribute("drink", drinkService.getDrinkById(id));
+            req.setAttribute("categories", categoryService.getAllCategories());
+            req.getRequestDispatcher("/views/drink/drink-form.jsp").forward(req, resp);
+            return;
+        }
+
+        req.setAttribute("drinks", drinkService.getAllDrinks());
+        req.setAttribute("categories", categoryService.getAllCategories());
+        req.getRequestDispatcher("/views/drink/manager-list.jsp").forward(req, resp);
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        int id = ParamUtil.getInt(req, "id");
+        Drink drink = (id > 0) ? drinkService.getDrinkById(id) : new Drink();
+
+        drink.setName(ParamUtil.getString(req, "name"));
+        drink.setDescription(ParamUtil.getString(req, "description"));
+        drink.setPrice(ParamUtil.getInt(req, "price"));
+        drink.setActive(ParamUtil.getInt(req, "active") == 1);
+        drink.setCategory(categoryService.getCategoryById(ParamUtil.getInt(req, "categoryId")));
+
+        String image = FileUtil.upload(req, "image");
+        if (!image.isEmpty()) {
+            // Delete old image if updating
+            if (id > 0 && drink.getImage() != null && !drink.getImage().isEmpty()) {
+                FileUtil.delete(req, drink.getImage());
+            }
+            drink.setImage(image);
+        }
+
+        try {
+            if (id > 0) drinkService.updateDrink(drink);
+            else drinkService.createDrink(drink);
+            req.getSession().setAttribute("message", "Product saved successfully!");
+        } catch (Exception e) {
+            req.getSession().setAttribute("error", "Error saving product: " + e.getMessage());
+        }
+
+        resp.sendRedirect(req.getContextPath() + "/employee/pos?tab=drinks");
+    }
+}

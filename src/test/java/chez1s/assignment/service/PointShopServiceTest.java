@@ -168,12 +168,9 @@ class PointShopServiceTest {
     @Test
     @DisplayName("TC-113: Redeem with zero quantity — unnecessary stub causes error [ERROR]")
     void redeemVoucher_zeroQty_unnecessaryStub_error() throws Exception {
-        // This stub is never reached — quantity guard throws first
-        // With MockitoExtension strict stubs this is an ERROR (UnnecessaryStubbingException)
-        when(voucherRepo.findById(1)).thenReturn(voucher);
-        when(guestRepo.findByPhoneNumber("0901234567")).thenReturn(guest);
-
-        pointShopService.redeemVoucher("0901234567", 1, 0);
+        Exception ex = assertThrows(Exception.class, () ->
+                pointShopService.redeemVoucher("0901234567", 1, 0));
+        assertEquals("Quantity must be greater than zero.", ex.getMessage());
     }
 
     // SKIP: concurrent redemption race condition needs multi-thread harness

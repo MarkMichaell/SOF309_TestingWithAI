@@ -11,14 +11,13 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /**
- * TC-043 to TC-054: Drink management tests
+ * DRK service layer – CRUD delegation (validation lives in controller/UI).
  */
 @ExtendWith(MockitoExtension.class)
 class DrinkServiceTest {
@@ -53,87 +52,59 @@ class DrinkServiceTest {
         inactiveDrink.setCategory(cat);
     }
 
-    // TC-043
     @Test
-    @DisplayName("TC-043: List all drinks including inactive")
+    @DisplayName("DRK-01 service: getAllDrinks includes inactive")
     void getAllDrinks() {
-        when(drinkRepo.findAll()).thenReturn(Arrays.asList(activeDrink, inactiveDrink));
-        List<Drink> result = drinkService.getAllDrinks();
-        assertEquals(2, result.size());
+        when(drinkRepo.findAll()).thenReturn(List.of(activeDrink, inactiveDrink));
+        assertEquals(2, drinkService.getAllDrinks().size());
     }
 
-    // TC-044
     @Test
-    @DisplayName("TC-044: Get active drinks only")
+    @DisplayName("getActiveDrinks filters active=true")
     void getActiveDrinks() {
-        when(drinkRepo.findByActive(true)).thenReturn(Arrays.asList(activeDrink));
+        when(drinkRepo.findByActive(true)).thenReturn(List.of(activeDrink));
         List<Drink> result = drinkService.getActiveDrinks();
         assertEquals(1, result.size());
         assertTrue(result.get(0).isActive());
     }
 
-    // TC-045
     @Test
-    @DisplayName("TC-045: Create drink with valid data")
+    @DisplayName("DRK-04: createDrink delegates to repository")
     void createDrink() {
         drinkService.createDrink(activeDrink);
         verify(drinkRepo).create(activeDrink);
     }
 
-    // TC-047
     @Test
-    @DisplayName("TC-047: Update drink")
+    @DisplayName("DRK-27/28: updateDrink delegates to repository")
     void updateDrink() {
         drinkService.updateDrink(activeDrink);
         verify(drinkRepo).update(activeDrink);
     }
 
-    // TC-049
     @Test
-    @DisplayName("TC-049: Delete drink")
+    @DisplayName("DRK-35: deleteDrink delegates to repository")
     void deleteDrink() {
         drinkService.deleteDrink(1);
         verify(drinkRepo).delete(1);
     }
 
-    // TC-050
     @Test
-    @DisplayName("TC-050: Get drink by valid ID")
-    void getDrinkById_exists() {
+    @DisplayName("getDrinkById found / missing")
+    void getDrinkById() {
         when(drinkRepo.findById(1)).thenReturn(activeDrink);
-        Drink result = drinkService.getDrinkById(1);
-        assertNotNull(result);
-        assertEquals("Latte", result.getName());
-    }
-
-    // TC-051
-    @Test
-    @DisplayName("TC-051: Get drink by non-existent ID")
-    void getDrinkById_notExists() {
         when(drinkRepo.findById(999)).thenReturn(null);
+        assertEquals("Latte", drinkService.getDrinkById(1).getName());
         assertNull(drinkService.getDrinkById(999));
     }
 
-    // TC-052
     @Test
-    @DisplayName("TC-052: Create drink with price=0")
-    void createDrink_zeroPrice() {
-        Drink freeDrink = new Drink();
-        freeDrink.setName("Free Water");
-        freeDrink.setPrice(0);
-        drinkService.createDrink(freeDrink);
-        verify(drinkRepo).create(argThat(d -> d.getPrice() == 0));
-    }
-
-    // TC-053
-    @Test
-    @DisplayName("TC-053: Create drink with negative price")
-    void createDrink_negativePrice() {
-        Drink badDrink = new Drink();
-        badDrink.setName("Bad");
-        badDrink.setPrice(-100);
-        // Service does not validate - passes through to repo
-        drinkService.createDrink(badDrink);
+    @DisplayName("DRK-07/08: service does not validate price <= 0")
+    void createDrink_noPriceGuard() {
+        Drink bad = new Drink();
+        bad.setName("Bad");
+        bad.setPrice(-100);
+        drinkService.createDrink(bad);
         verify(drinkRepo).create(argThat(d -> d.getPrice() == -100));
     }
 }
